@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BTC/USDT Historical Data</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+</head>
+<body>
+    <div class="container mt-5">
+        <h2 class="text-center">Cryptocurrency Historical Data</h2>
+        
+        <div class="row mt-3">
+            <div class="col-md-4">
+                <label for="tradingPair">Trading Pair:</label>
+                <input type="text" id="tradingPair" class="form-control" placeholder="e.g., BTC/USDT" value="BTC/USDT">
+            </div>
+            <div class="col-md-4">
+                <label for="timeframe">Timeframe:</label>
+                <select id="timeframe" class="form-control">
+                    <option value="1m">1 Minute</option>
+                    <option value="5m">5 Minutes</option>
+                    <option value="15m">15 Minutes</option>
+                    <option value="1h">1 Hour</option>
+                    <option value="4h" selected>4 Hours</option>
+                    <option value="1d">1 Day</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label for="dateRange">Data Range (Years):</label>
+                <input type="number" id="dateRange" class="form-control" value="5" min="1" max="10">
+            </div>
+        </div>
+        
+        <button class="btn btn-success mt-3" onclick="generateScript()">Generate Script</button>
+        <a id="downloadScript" class="btn btn-info mt-3" style="display:none;" download>Download Python Script</a>
+        <button class="btn btn-primary mt-3" onclick="executeScript()">Fetch Real Data</button>
+        
+        <input type="file" id="fileInput" class="form-control mt-3" accept=".csv">
+        <button class="btn btn-primary mt-3" onclick="loadCSV()">Load Data</button>
+        <button class="btn btn-secondary mt-3" onclick="exportCSV()">Export to CSV</button>
+        
+        <div id="scriptOutput" class="mt-3" style="display:none;">
+            <h4>Data Fetch Output:</h4>
+            <pre id="outputText"></pre>
+        </div>
+        
+        <table class="table table-bordered table-striped mt-4" id="dataTable">
+            <thead>
+                <tr>
+                    <th>Row</th>
+                    <th>Time (UTC)</th>
+                    <th>Open</th>
+                    <th>High</th>
+                    <th>Low</th>
+                    <th>Close</th>
+                    <th>Volume</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.0/papaparse.min.js"></script>
+    <script>
+        function generateScript() {
+            const pair = document.getElementById('tradingPair').value || 'BTC/USDT';
+            const timeframe = document.getElementById('timeframe').value;
+            const years = document.getElementById('dateRange').value || 5;
+            
+            const scriptContent = `import ccxt
+import pandas as pd
+import time
+from datetime import datetime, timedelta
+
+# Initialize Binance exchange
+exchange = ccxt.binance()
+
+# Define symbol and timeframe
+symbol = '${pair}'
+timeframe = '${timeframe}'
+
+# Calculate start and end timestamps
+end_time = datetime.utcnow()  # Current UTC time
+start_time = end_time - timedelta(days=${years}*365)  # ${years} years ago
+
+# Convert to milliseconds (Binance API uses milliseconds)
+end_timestamp = int(end_time.timestamp() * 1000)
+start_timestamp = int(start_time.timestamp() * 1000)
+
+# Function to fetch OHLCV data in chunks
+def fetch_ohlcv(symbol, timeframe, start_timestamp, end_timestamp):
+    all_data = []
+    while start_timestamp < end_timestamp:
+        try:
+            # Fetch OHLCV data
+            ohlcv = exchange.fetch_ohlcv(symbol, timeframe, since=start_timestamp, limit=1000)
+            if not ohlcv:
+                break
+            # Append data to the list
+            all_data.extend(ohlcv)
+            # Update start_timestamp to the last candle's timestamp + 1
+            start_timestamp = ohlcv[-1][0] + 1
+            # Print progress
+            print(f"Fetched data up to {pd.to_datetime(ohlcv[-1][0], unit='ms')}")
+            # Sleep to avoid hitting API rate limits
+            time.sleep(0.1)
+        except Exception as e:
+            print(f"Error fetching data: {e}")
+            break
+    return all_data
+
+# Fetch all OHLCV data
+print("Fetching historical data...")
+ohlcv_data = fetch_ohlcv(symbol, timeframe, start_timestamp, end_timestamp)
+
+# Convert to DataFrame
+df = pd.DataFrame(ohlcv_data, columns=['Timestamp', 'Open', 'High', 'Low', 'Close', 'Volume'])
+
+# Convert timestamp to human-readable format (UTC)
+df['Time (UTC)'] = pd.to_datetime(df['Timestamp'], unit='ms')
+
+# Reorder columns
+df = df[['Time (UTC)', 'Open', 'High', 'Low', 'Close', 'Volume']]
+
+# Save to CSV
+csv_filename = f"${pair.replace('/', '_')}_${timeframe}_${years}_years.csv"
+df.to_csv(csv_filename, index=False)
+
+print(f"Data saved to {csv_filename}")
+print(df.head())`;
+            
+            const blob = new Blob([scriptContent], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const downloadLink = document.getElementById('downloadScript');
+            downloadLink.href = url;
+            downloadLink.download = `${pair.replace('/', '_')}_${timeframe}_${years}_years.py`;
+            downloadLink.style.display = 'inline-block';
+            downloadLink.innerText = 'Download Python Script';
+        }
+
+        async function executeScript() {
+            const pair = document.getElementById('tradingPair').value || 'BTC/USDT';
+            const timeframe = document.getElementById('timeframe').value;
+            const years = document.getElementById('dateRange').value || 5;
+            const outputText = document.getElementById('outputText');
+            const scriptOutput = document.getElementById('scriptOutput');
+            
+            outputText.innerText = 'Fetching real data from Binance...';
+            scriptOutput.style.display = 'block';
+            
+            try {
+                const response = await fetch('http://localhost:5000/fetch_data', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ symbol: pair, timeframe: timeframe, years: years })
+                });
+                
+                const result = await response.json();
+                if (response.ok) {
+                    outputText.innerText = `${result.message}\n\nSample Data (first 5 rows):\nTime (UTC),Open,High,Low,Close,Volume`;
+                    result.data.slice(0, 5).forEach(row => {
+                        outputText.innerText += `\n${row['Time (UTC)']},${row.Open},${row.High},${row.Low},${row.Close},${row.Volume}`;
+                    });
+                    outputText.innerText += `\n\nTotal rows fetched: ${result.data.length}`;
+                    displayData(result.data); // Display all rows in the table
+                } else {
+                    outputText.innerText = `Error: ${result.error}`;
+                }
+            } catch (error) {
+                outputText.innerText = `Error connecting to server: ${error.message}`;
+            }
+        }
+
+        function loadCSV() {
+            const fileInput = document.getElementById('fileInput');
+            if (fileInput.files.length === 0) {
+                alert('Please select a CSV file first.');
+                return;
+            }
+            const file = fileInput.files[0];
+            Papa.parse(file, {
+                complete: function(results) {
+                    displayData(results.data);
+                },
+                header: true
+            });
+        }
+
+        function displayData(data) {
+            const tableBody = document.getElementById('dataTable').getElementsByTagName('tbody')[0];
+            tableBody.innerHTML = '';
+            console.log(`Displaying ${data.length} rows`); // Log row count for debugging
+            data.forEach((row, index) => {
+                if (row['Time (UTC)'] && row['Open'] && row['High'] && row['Low'] && row['Close'] && row['Volume']) {
+                    let newRow = tableBody.insertRow();
+                    // Add row number
+                    let rowNumberCell = newRow.insertCell();
+                    rowNumberCell.textContent = index + 1;
+                    // Add other columns
+                    ['Time (UTC)', 'Open', 'High', 'Low', 'Close', 'Volume'].forEach(col => {
+                        let cell = newRow.insertCell();
+                        cell.textContent = row[col] || '';
+                    });
+                }
+            });
+        }
+
+        function exportCSV() {
+            const table = document.getElementById('dataTable');
+            let csv = 'Row,Time (UTC),Open,High,Low,Close,Volume\n';
+            for (let row of table.rows) {
+                let cols = [];
+                for (let cell of row.cells) {
+                    cols.push(cell.innerText);
+                }
+                csv += cols.join(',') + '\n';
+            }
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = 'exported_data.csv';
+            link.click();
+        }
+    </script>
+</body>
+</html>
